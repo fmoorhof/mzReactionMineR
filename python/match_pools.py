@@ -10,11 +10,11 @@ from openpyxl.utils.dataframe import dataframe_to_rows
 import pandas as pd
 
 
-META_STOP_COL = "height"  # sample columns start after this in filtered_for_mzmine.csv
+META_STOP_COL = "height"  # sample columns start after this in filtered_features.csv
 DEFAULT_RT_COL = "rt"
 DEFAULT_POOLS_RT_COL = "Retention time"
 DEFAULT_POOLS_POOL_COL = "Pool"
-DEFAULT_XLSX_OUT = "matched_pool_areas.xlsx"
+DEFAULT_XLSX_OUT = "data/out_data_matrix.xlsx"
 
 
 def _normalize_sample_key(value: str) -> str:
@@ -478,13 +478,13 @@ def main() -> None:
     parser.add_argument(
         "--filtered",
         type=Path,
-        default=Path("filtered_for_mzmine.csv"),
+        default=Path("data/out_filtered_features.csv"),
         help="Path to filtered_for_mzmine.csv (comma-separated).",
     )
     parser.add_argument(
         "--pools",
         type=Path,
-        default=Path("mock_data/pools.csv"),
+        default=Path("data/manual_mz_annotation.csv"),
         help="Path to pools.csv (semicolon-separated, decimal commas).",
     )
     parser.add_argument(
@@ -502,7 +502,7 @@ def main() -> None:
     parser.add_argument(
         "--plate",
         type=Path,
-        default=Path("mock_data/plate_rep1.csv"),
+        default=Path("data/aa_rep1.csv"),
         help="Optional plate metadata CSV (e.g. mock_data/plate5.csv) to prioritize matches by sample subpool.",
     )
     parser.add_argument(

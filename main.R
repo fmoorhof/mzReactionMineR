@@ -8,9 +8,13 @@ library(dplyr)
 library(tidyr)
 
 # ---- 1. Data Import ----
-# Replace with the path to your mock or real data files
+# Mock data (small real data subset)
 features_file <- "mock_data/peaklist52_mzmine.csv"  # peaklist5_mzmine.csv"
-sample_meta_data_file <- "mock_data/plate5.csv"  # first column needs to be called filename fo QC plotting (hardcoded)
+sample_meta_data_file <- "mock_data/plate5.csv"  # first column needs to be called filename for QC plotting (hardcoded)
+
+# Real data
+features_file <- "data/rdpty_export.csv"  # peaklist5_mzmine.csv"
+sample_meta_data_file <- "data/aa_rep1.csv"  # first column needs to be called filename for QC plotting (hardcoded)
 
 # Import data (mzmine_to_se), make sure to specify the correct field separator of .csv on error
 sample_meta_data <- read.csv(sample_meta_data_file, sep = ",")
@@ -56,9 +60,9 @@ print(se_filtered)
 # ---- Export Filtered Data ----
 # Export the filtered assay matrix (area) with rowData for mzMine re-import
 filtered_export <- cbind(as.data.frame(rowData(se_filtered)), as.data.frame(assay(se_filtered, "area")))
-write.csv(filtered_export, file = "filtered_for_mzmine.csv", row.names = FALSE)
-cat("\nFiltered data exported to filtered_for_mzmine.csv\n")
+write.csv(filtered_export, file = "out_filtered_features.csv", row.names = FALSE)
+cat("\nFiltered data exported to filtered_features.csv\n")
 
 # ---- 3. Execute Python Script ----
-# Run match_pools.py script which is processing filtered_for_mzmine.csv and creates matched_pool_areas.xlsx
-system("python Python/match_pools.py")
+# Run match_pools.py script which is processing filtered_features.csv and creates matched_pool_areas.xlsx
+system("python python/match_pools.py")
