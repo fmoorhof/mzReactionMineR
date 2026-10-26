@@ -61,6 +61,62 @@ def _read_plate_subpools(
     return out
 
 
+def _resolve_column_name(columns: list[str], preferred: str | None, fallback_names: tuple[str, ...]) -> str:
+    """Resolve a metadata column name from a few common naming variants."""
+    if preferred is not None and preferred in columns:
+        return preferred
+
+    normalized = {
+        "".join(ch.lower() for ch in str(c) if ch.isalnum()): c for c in columns
+    }
+    for name in fallback_names:
+        key = "".join(ch.lower() for ch in name if ch.isalnum())
+        if key in normalized:
+            return normalized[key]
+    raise ValueError(
+        f"Could not find a suitable column for {preferred or fallback_names[0]}. "
+        f"Available columns: {list(columns)}"
+    )
+
+
+def _read_plate_sample_lookup(
+    path: Path,
+    filename_col: str = "filename",
+    value_col: str | None = None,
+    value_name: str = "value",
+) -> dict[str, str]:
+    """Map sample names from the plate metadata to a single metadata value.
+
+    This is used to add derived columns such as Enzyme number to the output area matrix.
+    """
+    df = pd.read_csv(path, sep=";")
+    if filename_col not in df.columns:
+        raise ValueError(f"Missing required filename column '{filename_col}' in {path}")
+
+    if value_col is None:
+        value_col = _resolve_column_name(
+            list(df.columns),
+            preferred=None,
+            fallback_names=("Enzyme", "EnzymeNumber", "enzyme_number", "Enzyme number"),
+        )
+
+    if value_col not in df.columns:
+        raise ValueError(
+            f"Could not find the {value_name} column '{value_col}' in {path}. "
+            f"Available columns: {list(df.columns)}"
+        )
+
+    out: dict[str, str] = {}
+    for _, row in df.iterrows():
+        sample_key = _normalize_sample_key(row[filename_col])
+        value = str(row[value_col]).strip()
+        if not sample_key or not value or value.lower() == "nan":
+            continue
+        out[sample_key] = value
+        out[Path(sample_key).stem] = value
+    return out
+
+
 def _parse_float_series(series: pd.Series) -> pd.Series:
     """Parse a pandas series containing numbers stored as strings.
 
@@ -283,6 +339,7 @@ def build_area_matrix(
     rt_col: str = DEFAULT_RT_COL,
     pools_rt_col: str = DEFAULT_POOLS_RT_COL,
     sample_to_subpool: dict[str, str] | None = None,
+    sample_to_enzyme: dict[str, str] | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Build the sample-by-substrate area matrix and the matching trace table.
 
@@ -323,6 +380,17 @@ def build_area_matrix(
         empty = pd.DataFrame(index=sample_cols)
         if include_all_substrates and expected_substrates:
             empty = empty.reindex(columns=expected_substrates)
+        if sample_to_enzyme is not None:
+            enzyme_col = [sample_to_enzyme.get(_normalize_sample_key(s), pd.NA) for s in sample_cols]
+            empty = pd.DataFrame({"sample": sample_cols, "enzyme": enzyme_col}).merge(
+                empty.reset_index().rename(columns={"index": "sample"}),
+                on="sample",
+                how="left",
+            )
+            empty = empty[["sample", "enzyme", *expected_substrates]] if expected_substrates else empty[["sample", "enzyme"]]
+        else:
+            empty = empty.reset_index().rename(columns={"index": "sample"})
+            empty = empty[["sample", *empty.columns[1:]]]
         return empty, pd.DataFrame()
 
     # Long form: one row per (sample, substrate, matched feature)
@@ -406,6 +474,11 @@ def build_area_matrix(
         matrix = matrix.reindex(columns=expected_substrates)
     else:
         matrix = matrix.reindex(columns=sorted(matrix.columns.tolist()))
+
+    matrix = matrix.reset_index().rename(columns={"index": "sample"})
+    if sample_to_enzyme is not None:
+        matrix.insert(1, "enzyme", [sample_to_enzyme.get(_normalize_sample_key(s), pd.NA) for s in matrix["sample"]])
+        matrix = matrix[["sample", "enzyme", *[c for c in matrix.columns if c not in {"sample", "enzyme"}]]]
 
     return matrix, long_df
 
@@ -501,7 +574,7 @@ def write_excel_multi_sheet(
                 ws.append(row)
 
     # First sheet: append current "short" area matrix
-    _append_df(area_matrix, "area", index=True)
+    _append_df(area_matrix, "area", index=False)
 
     # Optional: append full long table for traceability in Excel
     if long_df is not None and not long_df.empty:
@@ -566,6 +639,12 @@ def main() -> None:
         help="Column in --plate that contains the subpool code. Default: Subpool",
     )
     parser.add_argument(
+        "--plate-enzyme-col",
+        type=str,
+        default=None,
+        help="Column in --plate that contains the enzyme number. If omitted, the script tries common names like Enzyme, Enzyme number, or EnzymeNumber.",
+    )
+    parser.add_argument(
         "--pool",
         type=str,
         default=None,
@@ -620,11 +699,18 @@ def main() -> None:
     pools = _read_pools(args.pools)
 
     sample_to_subpool = None
+    sample_to_enzyme = None
     if args.plate is not None:
         sample_to_subpool = _read_plate_subpools(
             args.plate,
             filename_col=args.plate_filename_col,
             subpool_col=args.plate_subpool_col,
+        )
+        sample_to_enzyme = _read_plate_sample_lookup(
+            args.plate,
+            filename_col=args.plate_filename_col,
+            value_col=args.plate_enzyme_col,
+            value_name="enzyme",
         )
 
     if args.pool is not None:
@@ -646,6 +732,7 @@ def main() -> None:
         substrate_order=args.substrate_order,
         substrate_order_file=args.substrate_order_file,
         sample_to_subpool=sample_to_subpool,
+        sample_to_enzyme=sample_to_enzyme,
     )
 
     # Preserve explicit sample/substrate orders in all sheets
@@ -675,7 +762,7 @@ def main() -> None:
     print(f"Wrote Excel workbook: {args.out_xlsx} (area shape={matrix.shape})")
 
     if args.out is not None:
-        matrix.to_csv(args.out, index=True)
+        matrix.to_csv(args.out, index=False)
         print(f"Wrote area CSV: {args.out}")
     if args.out_long is not None and not long_df.empty:
         long_df.to_csv(args.out_long, index=False)
