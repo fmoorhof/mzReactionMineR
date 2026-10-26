@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# run with testpy11 conda env and not r-lsp (like for the R code)
 
 import argparse
 from dataclasses import dataclass
@@ -14,10 +15,16 @@ META_STOP_COL = "height"  # sample columns start after this in filtered_features
 DEFAULT_RT_COL = "rt"
 DEFAULT_POOLS_RT_COL = "Retention time"
 DEFAULT_POOLS_POOL_COL = "Pool"
-DEFAULT_XLSX_OUT = "data/out_data_matrix.xlsx"
+DEFAULT_XLSX_OUT = "data/aromatics/DataMatrix/out_data_matrix.xlsx"
 
 
 def _normalize_sample_key(value: str) -> str:
+    """Normalize sample names so they match across different naming conventions.
+
+    This removes common prefixes such as ``datafile.``, strips an optional Excel/R
+    leading ``X`` from numeric sample names, and keeps only the filename component
+    when file paths have been embedded in the column header.
+    """
     s = str(value).strip()
     if s.startswith("datafile."):
         s = s[len("datafile.") :]
@@ -34,7 +41,12 @@ def _read_plate_subpools(
     filename_col: str = "filename",
     subpool_col: str = "Subpool",
 ) -> dict[str, str]:
-    df = pd.read_csv(path)
+    """Read a plate metadata CSV and map sample names to subpool identifiers.
+
+    The returned dictionary can be used to prioritize pool matches by sample
+    subpool, but it also accepts name variants without extensions for convenience.
+    """
+    df = pd.read_csv(path, sep=";")  # bug risk: caution: adapt the separator if neeeded!!!!
     missing = [c for c in [filename_col, subpool_col] if c not in df.columns]
     if missing:
         raise ValueError(f"Missing required columns in {path}: {missing}")
@@ -50,7 +62,11 @@ def _read_plate_subpools(
 
 
 def _parse_float_series(series: pd.Series) -> pd.Series:
-    """Parse numeric columns that may contain 'NA', empty, or decimal commas."""
+    """Parse a pandas series containing numbers stored as strings.
+
+    The parser accepts empty cells, ``NA`` markers and European decimal commas,
+    returning a numeric series with non-numeric values coerced to ``NaN``.
+    """
     s = series.astype(str).str.strip()
     s = s.replace(["", "NA", "NaN", "nan"], pd.NA)
     s = s.str.replace(",", ".", regex=False)
@@ -58,6 +74,7 @@ def _parse_float_series(series: pd.Series) -> pd.Series:
 
 
 def _unique_preserve_order(values: list[str]) -> list[str]:
+    """Return unique values while preserving the order of first appearance."""
     seen: set[str] = set()
     out: list[str] = []
     for v in values:
@@ -68,6 +85,12 @@ def _unique_preserve_order(values: list[str]) -> list[str]:
 
 
 def _read_filtered(path: Path) -> pd.DataFrame:
+    """Load and normalize the filtered feature table used for matching.
+
+    The function validates the required m/z and retention time columns, converts
+    all numeric fields to consistent float types, and identifies the sample columns
+    by locating the metadata stop marker ``height``.
+    """
     df = pd.read_csv(path)
 
     required = ["mz_range.min", "mz_range.max", "id", DEFAULT_RT_COL]
@@ -106,6 +129,12 @@ def _read_filtered(path: Path) -> pd.DataFrame:
 
 
 def _read_pools(path: Path) -> pd.DataFrame:
+    """Load the substrate pool table from the pool CSV file.
+
+    The pools file is expected to be a semicolon-separated export with decimal
+    commas, and the function normalizes the relevant columns to the formats used
+    throughout the matching pipeline.
+    """
     # pools.csv is semicolon-separated and uses decimal commas
     df = pd.read_csv(path, sep=";", engine="python")
 
@@ -137,6 +166,8 @@ def _read_pools(path: Path) -> pd.DataFrame:
 
 @dataclass(frozen=True)
 class Match:
+    """A single candidate match between one feature and one pool substrate."""
+
     feature_idx: int
     substrate: str
     pool_mh: float
@@ -147,6 +178,7 @@ class Match:
 
 
 def _safe_sheet_name(name: str) -> str:
+    """Sanitize a text label so it is valid as an Excel worksheet name."""
     # Excel sheet names: max 31 chars, cannot contain: : \ / ? * [ ]
     bad = [":", "\\", "/", "?", "*", "[", "]"]
     for ch in bad:
@@ -163,6 +195,12 @@ def _match_features_to_pools(
     rt_col: str = DEFAULT_RT_COL,
     pools_rt_col: str = DEFAULT_POOLS_RT_COL,
 ) -> list[Match]:
+    """Find all pool-to-feature candidate matches within the m/z tolerance.
+
+    Retention time is not used as a hard filter; instead it is stored on each
+    match so downstream code can rank and prioritize hits by closeness to the
+    pool RT while still preserving m/z-only matches when needed.
+    """
     # IMPORTANT: We do *not* require an RT hit. RT is used only to rank matches.
     matches: list[Match] = []
 
@@ -220,6 +258,7 @@ def _match_features_to_pools(
 
 
 def _aggregate(values: pd.Series, how: Literal["max", "sum", "mean"]) -> float:
+    """Aggregate a set of candidate feature areas using the selected strategy."""
     values = values.dropna()
     if values.empty:
         return float("nan")
@@ -245,6 +284,12 @@ def build_area_matrix(
     pools_rt_col: str = DEFAULT_POOLS_RT_COL,
     sample_to_subpool: dict[str, str] | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Build the sample-by-substrate area matrix and the matching trace table.
+
+    Each feature is compared against pool entries by m/z tolerance, and the
+    resulting matches are ranked by retention-time and subpool agreement before
+    aggregation into a final per-sample/per-substrate signal value.
+    """
     stop_idx = filtered.columns.get_loc(META_STOP_COL)
     if not isinstance(stop_idx, int):
         raise ValueError(
@@ -370,10 +415,11 @@ def build_info_sheets(
     sample_order: list[str],
     substrate_order: list[str],
 ) -> dict[str, pd.DataFrame]:
-    """Create per-field matrices (same shape as the area matrix).
+    """Create metadata matrices matching the area matrix shape.
 
-    For metadata (rt/mz/etc), we select the feature with the highest area for each
-    (sample, substrate) and report its metadata.
+    For each sample/substrate pair, the function selects the representative
+    feature from the best available match tier and pivots the metadata into one
+    worksheet per field (RT, m/z range, pool, tier, etc.).
     """
     sheets: dict[str, pd.DataFrame] = {}
     if long_df.empty:
@@ -430,6 +476,7 @@ def write_excel_multi_sheet(
     info_sheets: dict[str, pd.DataFrame],
     long_df: pd.DataFrame | None = None,
 ) -> None:
+    """Write the area matrix plus metadata sheets to a multi-sheet Excel file."""
     out_xlsx.parent.mkdir(parents=True, exist_ok=True)
 
     if out_xlsx.exists():
@@ -467,6 +514,7 @@ def write_excel_multi_sheet(
 
 
 def main() -> None:
+    """Command-line entry point for matching feature tables to pool substrates."""
     parser = argparse.ArgumentParser(
         description=(
             "Match filtered mzMine feature table peaks to pool substrates by M+H. "
@@ -478,13 +526,13 @@ def main() -> None:
     parser.add_argument(
         "--filtered",
         type=Path,
-        default=Path("data/out_filtered_features.csv"),
+        default=Path("data/aromatics/FilteredFeatureTables/EGL20261023_plate 4 AA_full_feature_table.csv"),
         help="Path to filtered_for_mzmine.csv (comma-separated).",
     )
     parser.add_argument(
         "--pools",
         type=Path,
-        default=Path("data/manual_mz_annotation.csv"),
+        default=Path("data/aromatics/2OGD Screen Aromatics and Alkaloids Masses LCMS.csv"),
         help="Path to pools.csv (semicolon-separated, decimal commas).",
     )
     parser.add_argument(
@@ -502,7 +550,7 @@ def main() -> None:
     parser.add_argument(
         "--plate",
         type=Path,
-        default=Path("data/aa_rep1.csv"),
+        default=Path("data/aromatics/Metafile screen aromatics and alkaloids_rep1.csv"),
         help="Optional plate metadata CSV (e.g. mock_data/plate5.csv) to prioritize matches by sample subpool.",
     )
     parser.add_argument(
