@@ -27,8 +27,9 @@ print(se)
 
 
 # ---- Blank Subtraction ----
-# Use blankSubtractionSE to filter features based on blank samples (last column in colData)
-blank_sample <- tail(rownames(colData(se)), 1)
+# Identify blank sample where Enzyme == "NC" (negative control)
+blank_candidates <- rownames(colData(se))[colData(se)$Enzyme == "NC"]
+blank_sample <- if (length(blank_candidates) > 0) blank_candidates[1] else NULL  # only use first blank of potentially multiple
 se_blanked <- blankSubtractionSE(
   object = se,
   assay = "area",
