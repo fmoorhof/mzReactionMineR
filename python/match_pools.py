@@ -599,7 +599,7 @@ def main() -> None:
     parser.add_argument(
         "--filtered",
         type=Path,
-        default=Path("data/aromatics/FilteredFeatureTables/EGL20261023_plate 4 AA_full_feature_table.csv"),
+        default=Path("data/aromatics/FilteredFeatureTables/EGL20261030_plate 1,5 AA_full_feature_table.csv"),
         help="Path to filtered_for_mzmine.csv (comma-separated).",
     )
     parser.add_argument(

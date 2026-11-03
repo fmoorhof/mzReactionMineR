@@ -13,9 +13,9 @@ features_file <- "mock_data/peaklist52_mzmine.csv"  # peaklist5_mzmine.csv"
 sample_meta_data_file <- "mock_data/plate5.csv"  # first column needs to be called filename for QC plotting (hardcoded)
 
 # Real data
-plate <- "EGL20261023_plate 4 AA_full_feature_table.csv"
+plate <- "EGL20261030_plate 1,5 AA_full_feature_table.csv"
 feature_base_folder <- "data/aromatics/"
-features_file <- paste0(feature_base_folder, "FeatureTables/", plate)
+features_file <- paste0(feature_base_folder, "FeatureTables/Batching/", plate)
 sample_meta_data_file <- "data/aromatics/Metafile screen aromatics and alkaloids_rep1.csv"  # first column needs to be called filename for QC plotting (hardcoded)
 
 # Import data (mzmine_to_se), make sure to specify the correct field separator of .csv on error!!!!
@@ -29,18 +29,22 @@ print(se)
 
 
 # ---- Blank Subtraction ----
-# Identify blank sample where Enzyme == "NC" (negative control)
-blank_candidates <- rownames(colData(se))[colData(se)$Enzyme == "NC"]
-blank_sample <- if (length(blank_candidates) > 0) blank_candidates[1] else NULL  # only use first blank of potentially multiple
-# hard coded blank on plate substraction for blankSubtractionSE (aromatics: pre-last column in colData)
-# blank_sample <- tail(rownames(colData(se)), 2)[1]
+sample_col <- colnames(colData(se))[1]
+blank_candidates <- as.character(
+  colData(se)[[sample_col]][colData(se)$Enzyme == "NC"]
+)
+
+if (length(blank_candidates) == 0) {
+  stop("No blank samples found: expected Enzyme == 'NC'.")
+}
+
 se_blanked <- blankSubtractionSE(
   object = se,
   assay = "area",
-  sample_col = colnames(colData(se))[1],
-  blanks = blank_sample,
+  sample_col = sample_col,
+  blanks = blank_candidates,
   ratio = 3,
-  ratio_type = "maximum",
+  ratio_type = "mean",
   min_detection_blank = 1,
   id_col = "id"
 )
