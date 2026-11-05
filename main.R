@@ -13,10 +13,10 @@ features_file <- "mock_data/peaklist52_mzmine.csv"  # peaklist5_mzmine.csv"
 sample_meta_data_file <- "mock_data/plate5.csv"  # first column needs to be called filename for QC plotting (hardcoded)
 
 # Real data
-plate <- "EGL20261030_plate 1,5 AA_full_feature_table.csv"
-feature_base_folder <- "data/aromatics/"
-features_file <- paste0(feature_base_folder, "FeatureTables/Batching/", plate)
-sample_meta_data_file <- "data/aromatics/Metafile screen aromatics and alkaloids_rep1.csv"  # first column needs to be called filename for QC plotting (hardcoded)
+plate <- "EGL20261103_plate 9 P_full_feature_table.csv"
+feature_base_folder <- "data/purines/"
+features_file <- paste0(feature_base_folder, "FeatureTables/", plate)
+sample_meta_data_file <- "data/purines/Metafile screen purines_rep1.csv"  # first column needs to be called filename for QC plotting (hardcoded)
 
 # Import data (mzmine_to_se), make sure to specify the correct field separator of .csv on error!!!!
 sample_meta_data <- read.csv(sample_meta_data_file, sep = ";")
@@ -44,7 +44,7 @@ se_blanked <- blankSubtractionSE(
   sample_col = sample_col,
   blanks = blank_candidates,
   ratio = 3,
-  ratio_type = "mean",
+  ratio_type = "maximum",
   min_detection_blank = 1,
   id_col = "id"
 )
@@ -57,11 +57,11 @@ se_filtered <- filterSe(object = se_blanked,
                         sample_col = colnames(colData(se_blanked))[1], # use first colData column as sample_col
                         # group_col = "none",
                         # not_in = tail(rownames(colData(se_blanked)), 1),
-                        min_abundance = 1000,
+                        min_abundance = 500,
                         min_pct = 0.0001,
                         min_n = 1L,
-                        mz_range = c(100, 500),
-                        rt_range = c(0.5, 6.0)
+                        mz_range = c(100, 1000),
+                        rt_range = c(0.0, 6.5)
                         )
 cat("\nFiltered SummarizedExperiment:\n")
 print(se_filtered)

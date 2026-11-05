@@ -15,7 +15,7 @@ META_STOP_COL = "height"  # sample columns start after this in filtered_features
 DEFAULT_RT_COL = "rt"
 DEFAULT_POOLS_RT_COL = "Retention time"
 DEFAULT_POOLS_POOL_COL = "Pool"
-DEFAULT_XLSX_OUT = "data/aromatics/DataMatrix/out_data_matrix.xlsx"
+DEFAULT_XLSX_OUT = "data/purines/DataMatrix/out_data_matrix.xlsx"
 
 
 def _normalize_sample_key(value: str) -> str:
@@ -599,13 +599,13 @@ def main() -> None:
     parser.add_argument(
         "--filtered",
         type=Path,
-        default=Path("data/aromatics/FilteredFeatureTables/EGL20261030_plate 1,5 AA_full_feature_table.csv"),
+        default=Path("data/purines/FilteredFeatureTables/EGL20261103_plate 4,8,12,16 P_full_feature_table.csv"),
         help="Path to filtered_for_mzmine.csv (comma-separated).",
     )
     parser.add_argument(
         "--pools",
         type=Path,
-        default=Path("data/aromatics/2OGD Screen Aromatics and Alkaloids Masses LCMS.csv"),
+        default=Path("data/purines/2OGD Screen Purines and Aminoacid similars Masses LCMS.csv"),
         help="Path to pools.csv (semicolon-separated, decimal commas).",
     )
     parser.add_argument(
@@ -623,7 +623,7 @@ def main() -> None:
     parser.add_argument(
         "--plate",
         type=Path,
-        default=Path("data/aromatics/Metafile screen aromatics and alkaloids_rep1.csv"),
+        default=Path("data/purines/Metafile screen purines_rep1.csv"),
         help="Optional plate metadata CSV (e.g. mock_data/plate5.csv) to prioritize matches by sample subpool.",
     )
     parser.add_argument(
