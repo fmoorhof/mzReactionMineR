@@ -760,7 +760,7 @@ def main() -> None:
     )
 
     enrichment_filtered_path = args.enrichment_filtered or args.filtered.with_name(
-        f"enrichment_{args.filtered.name}"
+        f"{args.filtered.name}"
     )
     if not enrichment_filtered_path.is_file():
         raise FileNotFoundError(

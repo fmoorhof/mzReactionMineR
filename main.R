@@ -72,20 +72,6 @@ filtered_export <- cbind(as.data.frame(rowData(se_filtered)), as.data.frame(assa
 write.csv(filtered_export, file = paste0(feature_base_folder, "FilteredFeatureTables/", plate), row.names = FALSE)
 cat("\nFiltered data exported to filtered_features.csv\n")
 
-# Export the existing 3x-filtered features with NC columns for the Python comparison.
-enrichment_ids <- rowData(se_filtered)$id
-se_enrichment_export <- se[rowData(se)$id %in% enrichment_ids, ]
-enrichment_export <- cbind(
-  as.data.frame(rowData(se_enrichment_export)),
-  as.data.frame(assay(se_enrichment_export, "area"))
-)
-write.csv(
-  enrichment_export,
-  file = paste0(feature_base_folder, "FilteredFeatureTables/enrichment_", plate),
-  row.names = FALSE
-)
-cat("\n3x-filtered enrichment feature table exported.\n")
-
 # ---- 3. Execute Python Script ----
 # Run match_pools.py script which is processing filtered_features.csv and creates matched_pool_areas.xlsx
 # system("python python/match_pools.py")
