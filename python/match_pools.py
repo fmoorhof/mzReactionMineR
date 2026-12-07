@@ -1,5 +1,16 @@
 #!/usr/bin/env python3
+"""Match mzMine features to pool substrates and export sample-level area matrices.
+
+The script compares each feature's m/z range with substrate M+H values using a
+configurable tolerance. Retention-time proximity and optional plate subpool
+metadata rank candidate matches; the selected feature areas are then aggregated
+per sample and substrate. It writes an Excel workbook with the area matrix and
+matching details, plus optional CSV exports.
+"""
+
 # run with testpy11 conda env and not r-lsp (like for the R code)
+
+
 
 import argparse
 from dataclasses import dataclass
@@ -9,6 +20,8 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.utils.dataframe import dataframe_to_rows
 
 import pandas as pd
+
+from matrix_enrichment import build_enrichment_matrices
 
 
 META_STOP_COL = "height"  # sample columns start after this in filtered_features.csv
@@ -548,6 +561,7 @@ def write_excel_multi_sheet(
     area_matrix: pd.DataFrame,
     info_sheets: dict[str, pd.DataFrame],
     long_df: pd.DataFrame | None = None,
+    enrichment_matrices: dict[str, pd.DataFrame] | None = None,
 ) -> None:
     """Write the area matrix plus metadata sheets to a multi-sheet Excel file."""
     out_xlsx.parent.mkdir(parents=True, exist_ok=True)
@@ -576,6 +590,10 @@ def write_excel_multi_sheet(
     # First sheet: append current "short" area matrix
     _append_df(area_matrix, "area", index=False)
 
+    if enrichment_matrices is not None:
+        for name, df in enrichment_matrices.items():
+            _append_df(df, _safe_sheet_name(name), index=False)
+
     # Optional: append full long table for traceability in Excel
     if long_df is not None and not long_df.empty:
         _append_df(long_df, "matches_long", index=False)
@@ -593,7 +611,7 @@ def main() -> None:
             "Match filtered mzMine feature table peaks to pool substrates by M+H. "
             "A pool entry matches a feature if pool M+H is within [mz_range.min, mz_range.max] ± tolerance. "
             "RT and plate subpool are used to rank/prioritize matches (not to drop m/z hits). "
-            "Outputs a sample×substrate area matrix plus traceability sheets."
+            "Outputs the area matrix, 10x and 5x NC-enrichment matrices, and traceability sheets."
         )
     )
     parser.add_argument(
@@ -601,6 +619,12 @@ def main() -> None:
         type=Path,
         default=Path("data/purines/FilteredFeatureTables/EGL20261103_plate 4,8,12,16 P_full_feature_table.csv"),
         help="Path to filtered_for_mzmine.csv (comma-separated).",
+    )
+    parser.add_argument(
+        "--enrichment-filtered",
+        type=Path,
+        default=None,
+        help="Filtered feature table retaining NC samples and features passing the existing 3x NC cutoff; defaults to an 'enrichment_' prefix on the --filtered filename.",
     )
     parser.add_argument(
         "--pools",
@@ -735,6 +759,29 @@ def main() -> None:
         sample_to_enzyme=sample_to_enzyme,
     )
 
+    enrichment_filtered_path = args.enrichment_filtered or args.filtered.with_name(
+        f"enrichment_{args.filtered.name}"
+    )
+    if not enrichment_filtered_path.is_file():
+        raise FileNotFoundError(
+            f"Enrichment input not found: {enrichment_filtered_path}. "
+            "Run the R workflow to export the 3x-filtered feature table with NC samples, or pass --enrichment-filtered."
+        )
+    enrichment_filtered = _read_filtered(enrichment_filtered_path)
+    enrichment_area_matrix, _ = build_area_matrix(
+        filtered=enrichment_filtered,
+        pools=pools,
+        tolerance=args.tolerance,
+        rt_tol=args.rt_tol,
+        aggregation=args.aggregation,
+        include_all_substrates=args.include_all_substrates,
+        substrate_order=args.substrate_order,
+        substrate_order_file=args.substrate_order_file,
+        sample_to_subpool=sample_to_subpool,
+        sample_to_enzyme=sample_to_enzyme,
+    )
+    enrichment_matrices = build_enrichment_matrices(enrichment_area_matrix)
+
     # Preserve explicit sample/substrate orders in all sheets
     stop_idx = filtered.columns.get_loc(META_STOP_COL)
     if not isinstance(stop_idx, int):
@@ -758,7 +805,13 @@ def main() -> None:
         sample_order=sample_cols,
         substrate_order=substrate_cols,
     )
-    write_excel_multi_sheet(args.out_xlsx, matrix, info_sheets, long_df=long_df)
+    write_excel_multi_sheet(
+        args.out_xlsx,
+        matrix,
+        info_sheets,
+        long_df=long_df,
+        enrichment_matrices=enrichment_matrices,
+    )
     print(f"Wrote Excel workbook: {args.out_xlsx} (area shape={matrix.shape})")
 
     if args.out is not None:

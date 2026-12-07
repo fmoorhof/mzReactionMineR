@@ -13,7 +13,7 @@ features_file <- "mock_data/peaklist52_mzmine.csv"  # peaklist5_mzmine.csv"
 sample_meta_data_file <- "mock_data/plate5.csv"  # first column needs to be called filename for QC plotting (hardcoded)
 
 # Real data
-plate <- "EGL20261103_plate 9 P_full_feature_table.csv"
+plate <- "EGL20261103_plate 4,8,12,16 P_full_feature_table.csv"
 feature_base_folder <- "data/purines/"
 features_file <- paste0(feature_base_folder, "FeatureTables/", plate)
 sample_meta_data_file <- "data/purines/Metafile screen purines_rep1.csv"  # first column needs to be called filename for QC plotting (hardcoded)
@@ -71,6 +71,20 @@ print(se_filtered)
 filtered_export <- cbind(as.data.frame(rowData(se_filtered)), as.data.frame(assay(se_filtered, "area")))
 write.csv(filtered_export, file = paste0(feature_base_folder, "FilteredFeatureTables/", plate), row.names = FALSE)
 cat("\nFiltered data exported to filtered_features.csv\n")
+
+# Export the existing 3x-filtered features with NC columns for the Python comparison.
+enrichment_ids <- rowData(se_filtered)$id
+se_enrichment_export <- se[rowData(se)$id %in% enrichment_ids, ]
+enrichment_export <- cbind(
+  as.data.frame(rowData(se_enrichment_export)),
+  as.data.frame(assay(se_enrichment_export, "area"))
+)
+write.csv(
+  enrichment_export,
+  file = paste0(feature_base_folder, "FilteredFeatureTables/enrichment_", plate),
+  row.names = FALSE
+)
+cat("\n3x-filtered enrichment feature table exported.\n")
 
 # ---- 3. Execute Python Script ----
 # Run match_pools.py script which is processing filtered_features.csv and creates matched_pool_areas.xlsx
