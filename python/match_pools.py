@@ -611,7 +611,7 @@ def main() -> None:
             "Match filtered mzMine feature table peaks to pool substrates by M+H. "
             "A pool entry matches a feature if pool M+H is within [mz_range.min, mz_range.max] ± tolerance. "
             "RT and plate subpool are used to rank/prioritize matches (not to drop m/z hits). "
-            "Outputs the area matrix, 10x and 5x NC-enrichment matrices, and traceability sheets."
+            "Outputs the area matrix, 10x, 5x, and 3x NC-enrichment matrices, and traceability sheets."
         )
     )
     parser.add_argument(

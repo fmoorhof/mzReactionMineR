@@ -42,6 +42,7 @@ def build_enrichment_matrices(
     for sheet_name, factor in (
         ("area_10x_NC", 10.0),
         ("area_5x_NC", 5.0),
+        ("area_3x_NC", 3.0),
     ):
         meets_cutoff = (
             sample_areas.gt(0)
