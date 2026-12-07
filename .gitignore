@@ -8,3 +8,4 @@
 data/
 mock_data/
 initial_versions/
+.vscode/settings.json
