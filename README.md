@@ -64,6 +64,14 @@ python python/match_pools.py \
 ```
 Each CSV is processed separately and gets a correspondingly named `.xlsx` workbook. The folder scan is non-recursive, and all files in one run use the same pools file, plate metadata, and matching options. Automatically named workbooks are replaced when rerun. Use `--pools` and `--plate` to select different input metadata files, or `--out-dir` to change the output folder. `--out-xlsx` sets an exact workbook path for a single input and cannot be combined with `--filtered-dir`.
 
+processing of the other pools (keep in mind the metafile_rep changes at half the batch, else: `ValueError: No samples mapped to enzyme 'NC' were found for enrichment comparison.`)
+```
+# aromatics
+python python/match_pools.py   --filtered-dir "data/aromatics/FilteredFeatureTables/Batches"   --out-dir "data/aromatics/DataMatrix" --metafile "data/aromatics/Metafile screen aromatics and alkaloids_rep1.csv" --reference-masses "data/aromatics/2OGD Screen Aromatics and Alkaloids Masses LCMS.csv"
+# amino acids
+python python/match_pools.py   --filtered-dir "data/aminoAcids/FilteredFeatureTables/"   --out-dir "data/aminoAcids/DataMatrix" --metafile "data/aminoAcids/Metafile screen amino acids_rep1.csv" --reference-masses "data/aminoAcids/2OGD Screen Amino acids Masses LCMS.csv"
+```
+
 ## Troubleshooting install:
 No R on system and no sudo access -> use R within conda:
 ```
