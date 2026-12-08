@@ -29,6 +29,7 @@ DEFAULT_RT_COL = "rt"
 DEFAULT_POOLS_RT_COL = "Retention time"
 DEFAULT_POOLS_POOL_COL = "Pool"
 DEFAULT_XLSX_OUT = "data/purines/DataMatrix/out_data_matrix.xlsx"
+DEFAULT_FILTERED = "data/purines/FilteredFeatureTables/EGL20261105_plate 1,5,9,13 P_full_feature_table.csv"
 
 
 def _normalize_sample_key(value: str) -> str:
@@ -562,11 +563,12 @@ def write_excel_multi_sheet(
     info_sheets: dict[str, pd.DataFrame],
     long_df: pd.DataFrame | None = None,
     enrichment_matrices: dict[str, pd.DataFrame] | None = None,
+    append_existing: bool = True,
 ) -> None:
     """Write the area matrix plus metadata sheets to a multi-sheet Excel file."""
     out_xlsx.parent.mkdir(parents=True, exist_ok=True)
 
-    if out_xlsx.exists():
+    if append_existing and out_xlsx.exists():
         wb = load_workbook(out_xlsx)
     else:
         wb = Workbook()
@@ -604,6 +606,123 @@ def write_excel_multi_sheet(
     wb.save(out_xlsx)
 
 
+def _collect_filtered_files(filtered: Path | None, filtered_dir: Path | None) -> list[Path]:
+    """Return one filtered table or all CSV tables in a directory."""
+    if filtered is not None:
+        return [filtered]
+    if filtered_dir is None:
+        return [Path(DEFAULT_FILTERED)]
+    if not filtered_dir.is_dir():
+        raise NotADirectoryError(f"Filtered feature list directory not found: {filtered_dir}")
+
+    files = sorted(
+        (
+            path
+            for path in filtered_dir.iterdir()
+            if path.is_file() and path.suffix.lower() == ".csv"
+        ),
+        key=lambda path: path.name.casefold(),
+    )
+    if not files:
+        raise FileNotFoundError(f"No CSV filtered feature lists found in {filtered_dir}")
+    return files
+
+
+def _default_xlsx_path(filtered_path: Path, out_dir: Path) -> Path:
+    """Name an automatic workbook after its filtered feature table."""
+    return out_dir / f"{filtered_path.stem}.xlsx"
+
+
+def _process_filtered_file(
+    filtered_path: Path,
+    enrichment_filtered_path: Path | None,
+    out_xlsx: Path,
+    out_csv: Path | None,
+    out_long: Path | None,
+    pools: pd.DataFrame,
+    args: argparse.Namespace,
+    sample_to_subpool: dict[str, str] | None,
+    sample_to_enzyme: dict[str, str] | None,
+) -> None:
+    """Process one feature table and write its configured outputs."""
+    filtered = _read_filtered(filtered_path)
+    matrix, long_df = build_area_matrix(
+        filtered=filtered,
+        pools=pools,
+        tolerance=args.tolerance,
+        rt_tol=args.rt_tol,
+        aggregation=args.aggregation,
+        include_all_substrates=args.include_all_substrates,
+        substrate_order=args.substrate_order,
+        substrate_order_file=args.substrate_order_file,
+        sample_to_subpool=sample_to_subpool,
+        sample_to_enzyme=sample_to_enzyme,
+    )
+
+    enrichment_filtered_path = enrichment_filtered_path or filtered_path
+    if not enrichment_filtered_path.is_file():
+        raise FileNotFoundError(
+            f"Enrichment input not found: {enrichment_filtered_path}. "
+            "Run the R workflow to export the 3x-filtered feature table with NC samples, or pass --enrichment-filtered."
+        )
+    enrichment_filtered = _read_filtered(enrichment_filtered_path)
+    enrichment_area_matrix, _ = build_area_matrix(
+        filtered=enrichment_filtered,
+        pools=pools,
+        tolerance=args.tolerance,
+        rt_tol=args.rt_tol,
+        aggregation=args.aggregation,
+        include_all_substrates=args.include_all_substrates,
+        substrate_order=args.substrate_order,
+        substrate_order_file=args.substrate_order_file,
+        sample_to_subpool=sample_to_subpool,
+        sample_to_enzyme=sample_to_enzyme,
+    )
+    enrichment_matrices = build_enrichment_matrices(enrichment_area_matrix)
+
+    # Preserve explicit sample/substrate orders in all sheets.
+    stop_idx = filtered.columns.get_loc(META_STOP_COL)
+    if not isinstance(stop_idx, int):
+        raise ValueError(
+            f"Column '{META_STOP_COL}' appears multiple times in filtered table; cannot infer sample columns reliably."
+        )
+    sample_cols = list(filtered.columns)[stop_idx + 1 :]
+    if args.substrate_order == "custom" and args.substrate_order_file is not None:
+        substrate_cols = [
+            line.strip()
+            for line in args.substrate_order_file.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+    elif args.substrate_order == "alphabetical":
+        substrate_cols = sorted(_unique_preserve_order(pools["Name"].astype(str).tolist()))
+    else:
+        substrate_cols = _unique_preserve_order(pools["Name"].astype(str).tolist())
+
+    info_sheets = build_info_sheets(
+        long_df=long_df,
+        sample_order=sample_cols,
+        substrate_order=substrate_cols,
+    )
+    write_excel_multi_sheet(
+        out_xlsx,
+        matrix,
+        info_sheets,
+        long_df=long_df,
+        enrichment_matrices=enrichment_matrices,
+        append_existing=args.out_xlsx is not None,
+    )
+    print(f"Wrote Excel workbook: {out_xlsx} (area shape={matrix.shape})")
+
+    if out_csv is not None:
+        out_csv.parent.mkdir(parents=True, exist_ok=True)
+        matrix.to_csv(out_csv, index=False)
+        print(f"Wrote area CSV: {out_csv}")
+    if out_long is not None and not long_df.empty:
+        out_long.parent.mkdir(parents=True, exist_ok=True)
+        long_df.to_csv(out_long, index=False)
+        print(f"Wrote long CSV: {out_long} (rows={len(long_df)})")
+
+
 def main() -> None:
     """Command-line entry point for matching feature tables to pool substrates."""
     parser = argparse.ArgumentParser(
@@ -614,17 +733,24 @@ def main() -> None:
             "Outputs the area matrix, 10x, 5x, and 3x NC-enrichment matrices, and traceability sheets."
         )
     )
-    parser.add_argument(
+    filtered_group = parser.add_mutually_exclusive_group()
+    filtered_group.add_argument(
         "--filtered",
         type=Path,
-        default=Path("data/purines/FilteredFeatureTables/EGL20261103_plate 4,8,12,16 P_full_feature_table.csv"),
-        help="Path to filtered_for_mzmine.csv (comma-separated).",
+        default=None,
+        help="Path to one filtered feature table CSV. Defaults to the configured purines feature table.",
+    )
+    filtered_group.add_argument(
+        "--filtered-dir",
+        type=Path,
+        default=None,
+        help="Process every CSV directly inside this folder (not recursive), one workbook per file.",
     )
     parser.add_argument(
         "--enrichment-filtered",
         type=Path,
         default=None,
-        help="Filtered feature table retaining NC samples and features passing the existing 3x NC cutoff; defaults to an 'enrichment_' prefix on the --filtered filename.",
+        help="Optional 3x-NC-filtered feature table retaining NC samples; defaults to the same file as --filtered. Not available with --filtered-dir.",
     )
     parser.add_argument(
         "--pools",
@@ -701,8 +827,14 @@ def main() -> None:
     parser.add_argument(
         "--out-xlsx",
         type=Path,
-        default=Path(DEFAULT_XLSX_OUT),
-        help="Output XLSX path containing multiple sheets (area first, then RT/mz/etc).",
+        default=None,
+        help="Explicit output XLSX path for a single input. By default, output is named after the input CSV in --out-dir.",
+    )
+    parser.add_argument(
+        "--out-dir",
+        type=Path,
+        default=Path(DEFAULT_XLSX_OUT).parent,
+        help="Directory for automatically named XLSX outputs. Default: data/purines/DataMatrix.",
     )
     parser.add_argument(
         "--out",
@@ -718,8 +850,22 @@ def main() -> None:
     )
 
     args = parser.parse_args()
+    filtered_files = _collect_filtered_files(args.filtered, args.filtered_dir)
+    batch_mode = args.filtered_dir is not None
+    if batch_mode and args.out_xlsx is not None:
+        parser.error("--out-xlsx cannot be used with --filtered-dir; use --out-dir instead.")
+    if batch_mode and args.enrichment_filtered is not None:
+        parser.error("--enrichment-filtered cannot be used with --filtered-dir; each input file is used.")
+    if batch_mode and (args.out is not None or args.out_long is not None):
+        parser.error("--out and --out-long cannot be used with --filtered-dir.")
 
-    filtered = _read_filtered(args.filtered)
+    output_paths = [
+        args.out_xlsx or _default_xlsx_path(filtered_path, args.out_dir)
+        for filtered_path in filtered_files
+    ]
+    if len(set(output_paths)) != len(output_paths):
+        parser.error("Input files produce duplicate output names; use separate input folders.")
+
     pools = _read_pools(args.pools)
 
     sample_to_subpool = None
@@ -746,80 +892,18 @@ def main() -> None:
         if pools.empty:
             raise ValueError(f"No pools rows matched --pool {args.pool!r}")
 
-    matrix, long_df = build_area_matrix(
-        filtered=filtered,
-        pools=pools,
-        tolerance=args.tolerance,
-        rt_tol=args.rt_tol,
-        aggregation=args.aggregation,
-        include_all_substrates=args.include_all_substrates,
-        substrate_order=args.substrate_order,
-        substrate_order_file=args.substrate_order_file,
-        sample_to_subpool=sample_to_subpool,
-        sample_to_enzyme=sample_to_enzyme,
-    )
-
-    enrichment_filtered_path = args.enrichment_filtered or args.filtered.with_name(
-        f"{args.filtered.name}"
-    )
-    if not enrichment_filtered_path.is_file():
-        raise FileNotFoundError(
-            f"Enrichment input not found: {enrichment_filtered_path}. "
-            "Run the R workflow to export the 3x-filtered feature table with NC samples, or pass --enrichment-filtered."
+    for filtered_path, out_xlsx in zip(filtered_files, output_paths):
+        _process_filtered_file(
+            filtered_path=filtered_path,
+            enrichment_filtered_path=args.enrichment_filtered,
+            out_xlsx=out_xlsx,
+            out_csv=args.out,
+            out_long=args.out_long,
+            pools=pools,
+            args=args,
+            sample_to_subpool=sample_to_subpool,
+            sample_to_enzyme=sample_to_enzyme,
         )
-    enrichment_filtered = _read_filtered(enrichment_filtered_path)
-    enrichment_area_matrix, _ = build_area_matrix(
-        filtered=enrichment_filtered,
-        pools=pools,
-        tolerance=args.tolerance,
-        rt_tol=args.rt_tol,
-        aggregation=args.aggregation,
-        include_all_substrates=args.include_all_substrates,
-        substrate_order=args.substrate_order,
-        substrate_order_file=args.substrate_order_file,
-        sample_to_subpool=sample_to_subpool,
-        sample_to_enzyme=sample_to_enzyme,
-    )
-    enrichment_matrices = build_enrichment_matrices(enrichment_area_matrix)
-
-    # Preserve explicit sample/substrate orders in all sheets
-    stop_idx = filtered.columns.get_loc(META_STOP_COL)
-    if not isinstance(stop_idx, int):
-        raise ValueError(
-            f"Column '{META_STOP_COL}' appears multiple times in filtered table; cannot infer sample columns reliably."
-        )
-    sample_cols = list(filtered.columns)[stop_idx + 1 :]
-    if args.substrate_order == "custom" and args.substrate_order_file is not None:
-        substrate_cols = [
-            line.strip()
-            for line in args.substrate_order_file.read_text(encoding="utf-8").splitlines()
-            if line.strip()
-        ]
-    elif args.substrate_order == "alphabetical":
-        substrate_cols = sorted(_unique_preserve_order(pools["Name"].astype(str).tolist()))
-    else:
-        substrate_cols = _unique_preserve_order(pools["Name"].astype(str).tolist())
-
-    info_sheets = build_info_sheets(
-        long_df=long_df,
-        sample_order=sample_cols,
-        substrate_order=substrate_cols,
-    )
-    write_excel_multi_sheet(
-        args.out_xlsx,
-        matrix,
-        info_sheets,
-        long_df=long_df,
-        enrichment_matrices=enrichment_matrices,
-    )
-    print(f"Wrote Excel workbook: {args.out_xlsx} (area shape={matrix.shape})")
-
-    if args.out is not None:
-        matrix.to_csv(args.out, index=False)
-        print(f"Wrote area CSV: {args.out}")
-    if args.out_long is not None and not long_df.empty:
-        long_df.to_csv(args.out_long, index=False)
-        print(f"Wrote long CSV: {args.out_long} (rows={len(long_df)})")
 
 
 if __name__ == "__main__":

@@ -48,6 +48,22 @@ R
 ## Usage
 See `main.R` for an example minimal workflow of how to use and combine functionalities of this project.
 
+### Creating purine data matrices
+Run the matching script from the repository root. The output workbook is named after the filtered feature table and saved in `data/purines/DataMatrix` by default:
+```bash
+python python/match_pools.py \
+  --filtered "data/purines/FilteredFeatureTables/EGL20261105_plate 1,5,9,13 P_full_feature_table.csv"
+```
+This creates `data/purines/DataMatrix/EGL20261105_plate 1,5,9,13 P_full_feature_table.xlsx`.
+
+To process every CSV directly inside a filtered-feature folder, use `--filtered-dir`:
+```bash
+python python/match_pools.py \
+  --filtered-dir "data/purines/FilteredFeatureTables/Batches" \
+  --out-dir "data/purines/DataMatrix"
+```
+Each CSV is processed separately and gets a correspondingly named `.xlsx` workbook. The folder scan is non-recursive, and all files in one run use the same pools file, plate metadata, and matching options. Automatically named workbooks are replaced when rerun. Use `--pools` and `--plate` to select different input metadata files, or `--out-dir` to change the output folder. `--out-xlsx` sets an exact workbook path for a single input and cannot be combined with `--filtered-dir`.
+
 ## Troubleshooting install:
 No R on system and no sudo access -> use R within conda:
 ```
