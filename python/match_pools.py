@@ -753,7 +753,7 @@ def main() -> None:
         help="Optional 3x-NC-filtered feature table retaining NC samples; defaults to the same file as --filtered. Not available with --filtered-dir.",
     )
     parser.add_argument(
-        "--pools",
+        "--reference-masses",
         type=Path,
         default=Path("data/purines/2OGD Screen Purines and Aminoacid similars Masses LCMS.csv"),
         help="Path to pools.csv (semicolon-separated, decimal commas).",
@@ -771,28 +771,28 @@ def main() -> None:
         help="Allowed absolute deviation in retention time (same units as filtered 'rt', most likely minutes). Default: 0.05",
     )
     parser.add_argument(
-        "--plate",
+        "--metafile",
         type=Path,
         default=Path("data/purines/Metafile screen purines_rep1.csv"),
         help="Optional plate metadata CSV (e.g. mock_data/plate5.csv) to prioritize matches by sample subpool.",
     )
     parser.add_argument(
-        "--plate-filename-col",
+        "--metafile-filename-col",
         type=str,
         default="filename",
-        help="Column in --plate that contains the filename (must match sample column names). Default: filename",
+        help="Column in --metafile that contains the filename (must match sample column names). Default: filename",
     )
     parser.add_argument(
-        "--plate-subpool-col",
+        "--metafile-subpool-col",
         type=str,
         default="Subpool",
-        help="Column in --plate that contains the subpool code. Default: Subpool",
+        help="Column in --metafile that contains the subpool code. Default: Subpool",
     )
     parser.add_argument(
-        "--plate-enzyme-col",
+        "--metafile-enzyme-col",
         type=str,
         default=None,
-        help="Column in --plate that contains the enzyme number. If omitted, the script tries common names like Enzyme, Enzyme number, or EnzymeNumber.",
+        help="Column in --metafile that contains the enzyme number. If omitted, the script tries common names like Enzyme, Enzyme number, or EnzymeNumber.",
     )
     parser.add_argument(
         "--pool",
@@ -866,20 +866,20 @@ def main() -> None:
     if len(set(output_paths)) != len(output_paths):
         parser.error("Input files produce duplicate output names; use separate input folders.")
 
-    pools = _read_pools(args.pools)
+    pools = _read_pools(args.reference_masses)
 
     sample_to_subpool = None
     sample_to_enzyme = None
-    if args.plate is not None:
+    if args.metafile is not None:
         sample_to_subpool = _read_plate_subpools(
-            args.plate,
-            filename_col=args.plate_filename_col,
-            subpool_col=args.plate_subpool_col,
+            args.metafile,
+            filename_col=args.metafile_filename_col,
+            subpool_col=args.metafile_subpool_col,
         )
         sample_to_enzyme = _read_plate_sample_lookup(
-            args.plate,
-            filename_col=args.plate_filename_col,
-            value_col=args.plate_enzyme_col,
+            args.metafile,
+            filename_col=args.metafile_filename_col,
+            value_col=args.metafile_enzyme_col,
             value_name="enzyme",
         )
 
