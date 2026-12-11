@@ -13,7 +13,7 @@ features_file <- "mock_data/peaklist52_mzmine.csv"  # peaklist5_mzmine.csv"
 sample_meta_data_file <- "mock_data/plate5.csv"  # first column needs to be called filename for QC plotting (hardcoded)
 
 # Real data
-plate <- "EGL20261103_plate 9 P_full_feature_table.csv"
+plate <- "EGL20261103_plate 4,8,12,16 P_full_feature_table.csv"
 feature_base_folder <- "data/purines/"
 features_file <- paste0(feature_base_folder, "FeatureTables/", plate)
 sample_meta_data_file <- "data/purines/Metafile screen purines_rep1.csv"  # first column needs to be called filename for QC plotting (hardcoded)
